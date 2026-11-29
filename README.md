@@ -21,31 +21,29 @@ As Open Food Facts says of its data: "The information and data is provided only 
 - **What it is:** the Open Food Facts API's response for one product, stored **verbatim**, by barcode.
 - **When:** when someone opens a product in the app (by scan or search), or when a product is considered as an alternative.
 - **Source:** `https://world.openfoodfacts.org/api/v2/product/<barcode>.json`, asking for these fields only:
-
-<!-- generated:product-fields -->
-- `code`
-- `product_name`
-- `brands`
-- `brand_owner`
-- `owner`
-- `ingredients_text`
-- `additives_tags`
-- `nova_group`
-- `nova_groups_tags`
-- `nutriscore_grade`
-- `nutriments`
-- `categories_tags`
-- `countries_tags`
-- `stores_tags`
-- `ingredients_n`
-- `unknown_ingredients_n`
-- `ingredients_tags`
-- `labels_tags`
-- `image_front_url`
-- `image_front_small_url`
-- `image_url`
-<!-- /generated:product-fields -->
-
+  <!-- generated:product-fields -->
+  - `code`
+  - `product_name`
+  - `brands`
+  - `brand_owner`
+  - `owner`
+  - `ingredients_text`
+  - `additives_tags`
+  - `nova_group`
+  - `nova_groups_tags`
+  - `nutriscore_grade`
+  - `nutriments`
+  - `categories_tags`
+  - `countries_tags`
+  - `stores_tags`
+  - `ingredients_n`
+  - `unknown_ingredients_n`
+  - `ingredients_tags`
+  - `labels_tags`
+  - `image_front_url`
+  - `image_front_small_url`
+  - `image_url`
+  <!-- /generated:product-fields -->
 - **Kept:** indefinitely. A stored response is refetched the next time the app needs it if it's more than 30 days old, or if the field list above has changed.
 - **No corrections:** we never edit Open Food Facts data. Missing values stay missing.
 - **Kept separate:** this table holds Open Food Facts data only. Our scores and analyses live in a separate table and never copy its ingredients or nutrients.
@@ -60,20 +58,15 @@ As Open Food Facts says of its data: "The information and data is provided only 
   - the daily change files, applied in timestamp order;
   - a full rebuild instead whenever no import has succeeded for over 14 days (Open Food Facts keeps change files for 14 days), or a change file is missing;
   - products deleted on Open Food Facts are removed at the next full rebuild.
-- **Filter:** products whose `countries_tags` include:
-
-<!-- generated:catalog-countries -->
-- Australia (`en:australia`)
-<!-- /generated:catalog-countries -->
-
-  With or without ingredients.
+- **Filter:** products whose `countries_tags` include one of these countries, with or without ingredients:
+  <!-- generated:catalog-countries -->
+  - Australia (`en:australia`)
+  <!-- /generated:catalog-countries -->
 - **Fields kept:**
-
-<!-- generated:catalog-fields -->
-- Every field in the per-product list above, plus `ingredients_text_en`.
-- Kept in their own columns: `unique_scans_n`, `last_modified_t`.
-<!-- /generated:catalog-fields -->
-
+  <!-- generated:catalog-fields -->
+  - Every field in the per-product list above, plus `ingredients_text_en`.
+  - Kept in their own columns: `unique_scans_n`, `last_modified_t`.
+  <!-- /generated:catalog-fields -->
 - **Transforms:**
   - `nutriments` trimmed to the per-100 g keys we use. For products that only have Open Food Facts' newer `nutrition` block, the per-100 g (or per-100 ml) aggregated values are used, with a unit check;
   - front image URLs built from the `images` record the way the Open Food Facts API builds them, at the 400 px and 200 px sizes (never full size);
