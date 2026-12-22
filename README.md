@@ -53,10 +53,10 @@ As Open Food Facts says of its data: "The information and data is provided only 
 **Not in use yet.** We're publishing the method before the first import. This section will say when it starts.
 
 - **Source:** the Open Food Facts full export, [`openfoodfacts-products.jsonl.gz`](https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz), and the daily change files listed in [`delta/index.txt`](https://static.openfoodfacts.org/data/delta/index.txt).
-- **Schedule:**
+- **Schedule**, once it starts:
   - a full rebuild on the 1st of each month;
   - the daily change files, applied in timestamp order;
-  - a full rebuild instead whenever no import has succeeded for over 14 days (Open Food Facts keeps change files for 14 days), or a change file is missing;
+  - a full rebuild instead whenever the catalogue is over 14 days behind (Open Food Facts keeps change files for 14 days), or a change file is missing;
   - products deleted on Open Food Facts are removed at the next full rebuild.
 - **Filter:** products whose `countries_tags` include one of these countries, with or without ingredients:
   <!-- generated:catalog-countries -->
@@ -68,15 +68,16 @@ As Open Food Facts says of its data: "The information and data is provided only 
   - Kept in their own columns: `unique_scans_n`, `last_modified_t`.
   <!-- /generated:catalog-fields -->
 - **Transforms:**
-  - `nutriments` trimmed to the per-100 g keys we use. For products that only have Open Food Facts' newer `nutrition` block, the per-100 g (or per-100 ml) aggregated values are used, with a unit check;
+  - `nutriments` trimmed to the per-100 g keys we use. For products that only have Open Food Facts' newer `nutrition` block, the per-100 g (or per-100 ml) aggregated values are used, with a unit check, and only when they're for the food **as sold**, never as prepared;
   - front image URLs built from the `images` record the way the Open Food Facts API builds them, at the 400 px and 200 px sizes (never full size);
   - NUL bytes stripped;
-  - rows without a valid barcode, or that can't be parsed, are skipped;
-  - `nutriscore_grade` "unknown" stored as empty;
-  - two lookup keys derived from brand and name (lower-cased, punctuation removed; the name is also plural-folded, with filler words and pack sizes dropped).
+  - rows without a valid barcode (8, 12, 13 or 14 digits, stored as Open Food Facts has it), or that can't be parsed, are skipped;
+  - size limits: a row with an implausibly large field we score on (such as additives, ingredients or nutrients) is skipped whole, because dropping only that field could make a product look cleaner than it is. An implausibly large display-only field (images, stores, labels, brand or name) is dropped and the row kept;
+  - some fields also copied into their own columns for searching, where a value that isn't valid (such as `nutriscore_grade` "unknown") is left empty;
+  - two lookup keys derived from brand and name (both lower-cased; the name also has punctuation, filler words and pack sizes removed and plurals folded).
 - **No corrections:** we never edit Open Food Facts data. Missing values stay missing.
 - **Category taxonomy:** a trimmed copy of Open Food Facts' category taxonomy (parents and origin groupings) will be used to widen the alternatives search.
-- **The code:** the import script and its filters will be published in this repository before the first import. Until then, [METHOD.md](METHOD.md) describes them.
+- **The code:** the import script, its filters and its transforms are in [`code/`](code/README.md). [METHOD.md](METHOD.md) describes them in words.
 
 ## On request
 
@@ -84,4 +85,4 @@ The full derived database, and the date of the export it was built from, are ava
 
 ## Last updated
 
-2026-11-29
+2026-12-22
