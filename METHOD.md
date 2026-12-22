@@ -11,7 +11,7 @@ This is the method behind the [data sources page](README.md), published under OD
 
 Nothing is edited, merged or filled in. If a field is missing, it stays missing, and the app says the result is estimated.
 
-## 2. Bulk catalogue (not in use yet)
+## 2. Bulk catalogue (imported, not used by the app yet)
 
 ### 2.1 Reading the export
 
