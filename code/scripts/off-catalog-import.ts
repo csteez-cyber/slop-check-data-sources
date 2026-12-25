@@ -16,6 +16,7 @@
  * - --source: a local .jsonl / .jsonl.gz (full) or one delta .json.gz instead of
  *   downloading. --max-bytes: a range sample of the full export (dry run only).
  * - --snapshot <out>: AU, US, GB and FR rows to a gzip JSONL file (C6). No DB.
+ *   Written only after a whole, clean download (one full retry).
  * - Staleness (c5-workflow.md §4.2): after a DB run's own work succeeds, it
  *   reads the state and exits 1 (`catalog_stale`) if the last ok import is
  *   over --max-age-days old (default 3). `--mode check` does only that: the
@@ -30,8 +31,9 @@
  * Secrets: only CATALOG_DB_URL, only in DB modes, never printed (offCatalogDb).
  */
 
-import { createReadStream, createWriteStream, mkdtempSync, openSync, closeSync, rmSync, statSync, statfsSync, writeSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream, mkdtempSync, openSync, closeSync, renameSync, rmSync, statSync, statfsSync, writeSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { availableParallelism, tmpdir, totalmem } from 'node:os';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -89,6 +91,8 @@ export const VARIANCE_FACTOR = 2;
 export const STALE_AFTER_DAYS = 3;
 /** catalogue plan §5.2. */
 export const SNAPSHOT_COUNTRIES = ['en:australia', 'en:united-states', 'en:united-kingdom', 'en:france'] as const;
+/** Free disk a snapshot needs: about twice the largest size expected (0.6–0.9 GB). */
+export const SNAPSHOT_DISK_BYTES = 2 * 1024 ** 3;
 const MB = 1024 * 1024;
 const PROGRESS_MS = 30_000;
 
@@ -698,41 +702,155 @@ async function dryRunDelta(o: Options, deps: Deps, work: string, meter: Meter): 
   return 0;
 }
 
-/** --snapshot: AU, US, GB and FR rows as gzip JSONL (catalogue plan §5.2). One pass, no dedupe (C6's reader takes the newest per code), no DB. */
-async function snapshot(o: Options, deps: Deps): Promise<number> {
-  const f = await openFull(o, deps);
-  if (!f.ok || !f.iter) {
-    deps.log(`snapshot: ${f.reason}`);
-    return 1;
+interface SnapshotAttempt {
+  error: string | null;
+  sourceFile: string;
+  exportTime: Date | null;
+  contentLength: number | null;
+  bytesReceived: number;
+  range: boolean;
+  rows: number;
+  jsonlBytes: number;
+  duplicates: number;
+  countries: Record<string, { rows: number; bytes: number }>;
+  summary: ReturnType<RunTally['summary']>;
+}
+
+/** One pass over the export → a gzip JSONL file at `path`. Never throws: a failure comes back in `error`. */
+async function snapshotAttempt(o: Options, deps: Deps, path: string): Promise<SnapshotAttempt> {
+  const tally = new RunTally();
+  const countries = Object.fromEntries(SNAPSHOT_COUNTRIES.map((c) => [c, { rows: 0, bytes: 0 }]));
+  const a: SnapshotAttempt = { error: null, sourceFile: '', exportTime: null, contentLength: null, bytesReceived: 0, range: false, rows: 0, jsonlBytes: 0, duplicates: 0, countries, summary: tally.summary() };
+  let f: OpenFull;
+  try {
+    f = await openFull(o, deps);
+  } catch (e) {
+    return { ...a, error: (e as Error).message };
   }
+  Object.assign(a, { sourceFile: f.sourceFile, exportTime: f.exportTime, contentLength: f.expected, range: f.range });
+  if (!f.ok || !f.iter) return { ...a, error: f.reason ?? 'no body' };
+
   const ctx: MapContext = { mode: 'full', source: `snapshot:${f.sourceFile}@${f.exportTime?.toISOString().slice(0, 10) ?? 'unknown'}`, nowSec: deps.now().getTime() / 1000, countries: SNAPSHOT_COUNTRIES };
   const pre = catalogPrefilter(SNAPSHOT_COUNTRIES);
-  const tally = new RunTally();
   const sp = new LineSplitter(MAX_LINE_BYTES);
+  const seen = new Set<string>();
   const gz = createGzip();
-  const done = pipeline(gz, createWriteStream(o.snapshot!));
-  let n = 0;
-  let error: string | null = null;
+  const done = pipeline(gz, createWriteStream(path));
+  done.catch(() => {}); // reported below; a write error must not go unhandled while the stream is read
+  let lastLine: Buffer | null = null;
+  let lastProgress = performance.now();
   const take = async (l: Buffer) => {
+    lastLine = l;
     if (!pre(l)) return;
     const p = parseLine(l);
     if (!p.ok) return tally.unparseable();
     const r = mapRecord(p.value, ctx);
     tally.observe(r);
     if (r.kind !== 'keep') return;
-    n++;
-    if (!gz.write(JSON.stringify(r.row) + '\n')) await new Promise((res) => gz.once('drain', res));
+    const line = JSON.stringify(r.row) + '\n';
+    const bytes = Buffer.byteLength(line);
+    a.rows++;
+    a.jsonlBytes += bytes;
+    if (seen.has(r.row.code)) a.duplicates++;
+    seen.add(r.row.code);
+    // A row in two countries counts in both; it's written once.
+    for (const c of SNAPSHOT_COUNTRIES) {
+      if (!r.row.countries.includes(c)) continue;
+      countries[c].rows++;
+      countries[c].bytes += bytes;
+    }
+    // A failed file write ends `done`, so waiting for a drain can't hang.
+    if (!gz.write(line)) await Promise.race([new Promise((res) => gz.once('drain', res)), done]);
   };
   try {
-    for await (const chunk of f.iter) for (const l of sp.push(chunk)) await take(l);
+    for await (const chunk of f.iter) {
+      for (const l of sp.push(chunk)) await take(l);
+      if (performance.now() - lastProgress > PROGRESS_MS) {
+        lastProgress = performance.now();
+        deps.log(`… ${(f.received.n / MB).toFixed(0)} MB received, ${a.rows} rows kept, rss ${peakRssMB()} MB`);
+      }
+    }
     if (!f.range) for (const l of sp.end()) await take(l);
   } catch (e) {
-    error = (e as Error).message;
+    a.error = (e as Error).message;
   }
   gz.end();
-  await done;
-  emit(deps, { mode: 'snapshot', rows: n, countries: SNAPSHOT_COUNTRIES, summary: tally.summary(), error, range: f.range });
-  return error ? 1 : 0;
+  await done.catch((e: Error) => {
+    a.error ??= `write: ${e.message}`;
+  });
+  tally.unparseable(sp.overlong);
+  a.bytesReceived = f.received.n;
+  a.summary = tally.summary();
+  if (a.error === null && !f.range) {
+    if (f.expected === null) a.error = 'no content-length';
+    else if (a.bytesReceived !== f.expected) a.error = `bytes ${a.bytesReceived} ≠ content-length ${f.expected}`;
+    else if (lastLine !== null && !parseLine(lastLine).ok) a.error = 'last line does not parse';
+  }
+  return a;
+}
+
+async function sha256(path: string): Promise<string> {
+  const h = createHash('sha256');
+  for await (const chunk of createReadStream(path)) h.update(chunk as Buffer);
+  return h.digest('hex');
+}
+
+/**
+ * --snapshot: AU, US, GB and FR rows as gzip JSONL (catalogue plan §5.2). No
+ * DB and no dedupe (the reader takes the newest per code; duplicates are
+ * counted). `<out>` appears only after a whole, clean download: the bytes match
+ * Content-Length, the gzip ended cleanly and our own file reads back. One full
+ * retry. A range sample (--max-bytes) skips those source checks and says so.
+ */
+async function snapshot(o: Options, deps: Deps): Promise<number> {
+  const out = o.snapshot!;
+  const partial = `${out}.partial`;
+  const low = diskOk(deps, dirname(out), SNAPSHOT_DISK_BYTES, 'snapshot allowance');
+  if (low) {
+    deps.log(`stop: ${low}`);
+    return 1;
+  }
+  const t0 = performance.now();
+  let a: SnapshotAttempt | null = null;
+  let attempts = 0;
+  let sha: string | null = null;
+  let fileBytes: number | null = null;
+  try {
+    while (attempts < FULL_ATTEMPTS) {
+      attempts++;
+      a = await snapshotAttempt(o, deps, partial);
+      if (a.error === null) {
+        const back = await verifyGzip(partial).catch((e: Error) => e.message);
+        if (back !== a.jsonlBytes) a.error = `our file reads back as ${back}, expected ${a.jsonlBytes} bytes`;
+      }
+      if (a.error === null) {
+        sha = await sha256(partial);
+        fileBytes = statSync(partial).size;
+        renameSync(partial, out);
+        break;
+      }
+      deps.log(`snapshot: attempt ${attempts} did not end cleanly: ${redact(a.error)}`);
+      rmSync(partial, { force: true });
+      if (attempts < FULL_ATTEMPTS) await deps.sleep(RETRY_DELAY_MS);
+    }
+  } finally {
+    rmSync(partial, { force: true });
+  }
+  const { error, exportTime, ...rest } = a!;
+  emit(deps, {
+    mode: 'snapshot',
+    ok: error === null,
+    attempts,
+    error,
+    ...rest,
+    exportTime: exportTime?.toISOString() ?? null,
+    fileBytes,
+    sha256: sha,
+    wallSec: r1((performance.now() - t0) / 1000),
+    peakRssMB: peakRssMB(),
+    host: host(),
+  });
+  return error === null ? 0 : 1;
 }
 
 /** The full import against the DB (§5.2). Returns an exit code. */

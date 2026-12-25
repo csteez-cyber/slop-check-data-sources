@@ -53,9 +53,9 @@ As Open Food Facts says of its data: "The information and data is provided only 
 **Imported, but not used by the app yet.** The first import ran on 2026-12-22. The app doesn't read the catalogue yet; this section will say when it does.
 
 - **Source:** the Open Food Facts full export, [`openfoodfacts-products.jsonl.gz`](https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz), and the daily change files listed in [`delta/index.txt`](https://static.openfoodfacts.org/data/delta/index.txt).
-- **Schedule**, once automatic updates are turned on:
+- **Schedule** (automatic since December 2026):
   - a full rebuild on the 1st of each month;
-  - the daily change files, applied in timestamp order;
+  - a daily check for new change files, applied in timestamp order;
   - a full rebuild instead whenever the catalogue is over 14 days behind (Open Food Facts keeps change files for 14 days), or a change file is missing;
   - products deleted on Open Food Facts are removed at the next full rebuild.
 - **Filter:** products whose `countries_tags` include one of these countries, with or without ingredients:
@@ -85,4 +85,4 @@ The full derived database, and the date of the export it was built from, are ava
 
 ## Last updated
 
-2026-12-22
+2026-12-25

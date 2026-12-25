@@ -10,6 +10,7 @@ It's here to be read, not run: the database layer isn't included.
 |---|---|---|
 | [`offCatalogCore.ts`](scripts/offCatalogCore.ts) | The filters, transforms, size limits, change-file order and safety checks | whole |
 | [`off-catalog-import.ts`](scripts/off-catalog-import.ts) | Downloads the export and change files and runs the steps in order | whole |
+| [`catalogCodes.ts`](supabase/functions/_shared/catalogCodes.ts) | The barcode rule: which codes are kept, and the 12 and 13-digit forms of one barcode | whole |
 | [`offCatalogConfig.ts`](supabase/functions/_shared/offCatalogConfig.ts) | Catalogue countries, extra fields and source URLs | whole |
 | [`offValues.ts`](supabase/functions/_shared/offValues.ts) | Small value parsers and the 400 px image cap | whole |
 | [`offContact.ts`](supabase/functions/_shared/offContact.ts) | The contact address in our User-Agent | whole |
@@ -27,4 +28,4 @@ The excerpts leave out app code the import doesn't use.
 ## Good to know
 
 - `auRows` and `AU` in the code mean rows from a catalogue country. Australia is the only one today.
-- The `--snapshot` option writes a local test file that also covers the United States, the United Kingdom and France. It isn't loaded into the catalogue.
+- The `--snapshot` option writes a private test file that also covers the United States, the United Kingdom and France. It's made on a temporary GitHub runner and used only for our own tests. It isn't loaded into the catalogue.

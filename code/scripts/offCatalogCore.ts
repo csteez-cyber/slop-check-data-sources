@@ -24,6 +24,7 @@
 
 import { normaliseProduct, NUTRIENT_KEYS, nutrientsPer100g, PRODUCT_FIELD_LIST } from '../supabase/functions/_shared/off.ts';
 import { CATALOG_COUNTRIES, CATALOG_EXTRA_FIELDS, OFF_DELTA_RETENTION_DAYS } from '../supabase/functions/_shared/offCatalogConfig.ts';
+import { catalogCode, catalogLookupCodes } from '../supabase/functions/_shared/catalogCodes.ts';
 import { cappedImageUrl } from '../supabase/functions/_shared/offValues.ts';
 import { brandKey } from '../supabase/functions/_shared/offSearch.ts';
 import { foldName } from '../supabase/functions/_shared/alternatives.ts';
@@ -129,32 +130,8 @@ const overCap = (field: string, v: unknown): boolean => {
 // §2.6 barcode rule
 // ---------------------------------------------------------------------------
 
-const GTIN_LENGTHS = new Set([8, 12, 13, 14]);
-
-/**
- * The catalogue's key for an OFF `code`: the string trimmed of ASCII
- * whitespace and otherwise unchanged (no padding, leading zeros kept), so it
- * is exactly what a lookup of the same digits uses (scan, search, analyze and
- * alternatives all trim and match the string). 8, 12, 13 or 14 digits; anything
- * else → null (the row is dropped `bad_code`).
- */
-export function catalogCode(v: unknown): string | null {
-  if (typeof v !== 'string') return null;
-  const t = v.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, '');
-  return /^\d+$/.test(t) && GTIN_LENGTHS.has(t.length) ? t : null;
-}
-
-/**
- * The catalogue codes to try for a scanned barcode (for C6's by-barcode read).
- * OFF stores a UPC-A as 13 digits with a leading 0; Android may scan the 12.
- */
-export function catalogLookupCodes(scanned: unknown): string[] {
-  const c = catalogCode(scanned);
-  if (c === null) return [];
-  if (c.length === 12) return [c, `0${c}`];
-  if (c.length === 13 && c.startsWith('0')) return [c, c.slice(1)];
-  return [c];
-}
+// In _shared/catalogCodes.ts since C6.1, so Edge code can use them too.
+export { catalogCode, catalogLookupCodes };
 
 // ---------------------------------------------------------------------------
 // §2.2 front image URLs (pinned by the real API reads in 4b)
