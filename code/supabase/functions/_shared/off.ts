@@ -140,6 +140,7 @@ const NUTRIENT_UNIT: Readonly<Record<NutrientKey, 'g' | 'kJ' | 'kcal'>> = {
 /** A value from the new block in the legacy unit, or null if the unit isn't one we can trust. */
 function blockValue(entry: unknown, want: 'g' | 'kJ' | 'kcal'): number | null {
   if (!isRecord(entry)) return null;
+  if (entry.source === 'estimate') return null; // OFF worked it out from the ingredients; it's not on the label
   const v = num(entry.value);
   if (v === null || v < 0) return null;
   const unit = str(entry.unit);
@@ -160,8 +161,9 @@ function blockValue(entry: unknown, want: 'g' | 'kJ' | 'kcal'): number | null {
  * Key by key: the legacy value wins; otherwise the block's value when the block
  * is per 100 g or per 100 ml (OFF's `_100g` means either), is for the food as
  * sold (`preparation` "as_sold" or absent; a "prepared" block describes the food
- * after preparation, and the API leaves `nutriments` empty for it), and its unit
- * converts. Anything else stays missing: never guessed (rule 6).
+ * after preparation, and the API leaves `nutriments` empty for it), its `source`
+ * isn't "estimate" (OFF's guess from the ingredients, which the API v2 leaves out
+ * too), and its unit converts. Anything else stays missing: never guessed (rule 6).
  * Returns legacy-shaped keys (`sugars_100g`, …) for exactly NUTRIENT_KEYS.
  */
 export function nutrientsPer100g(product: unknown): { values: Partial<Record<`${NutrientKey}_100g`, number>>; source: NutrientSource } {
